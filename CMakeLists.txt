@@ -14,7 +14,8 @@ endif()
 # Optimization flags based on build type
 if(CMAKE_BUILD_TYPE STREQUAL "Release")
     # Speed optimization: -O3 for maximum performance
-    set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE} -O3 -march=native -mtune=native")
+    # Removed -march=native to allow cross-compilation and generic builds
+    set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE} -O3")
     # Size reduction: strip symbols and remove unused sections
     set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE} -ffunction-sections -fdata-sections")
     # Static linking for C++ runtime and GCC support
@@ -46,8 +47,17 @@ set(USE_KINETO OFF CACHE BOOL "Use Kineto" FORCE)
 set(USE_OBSERVERS OFF CACHE BOOL "Use observers" FORCE)
 set(BUILD_CUSTOM_PROTOBUF OFF CACHE BOOL "Build custom protobuf" FORCE)
 
+# Additional minimal build options for size reduction
+set(USE_XNNPACK OFF CACHE BOOL "Use XNNPACK" FORCE)
+set(USE_QNNPACK OFF CACHE BOOL "Use QNNPACK" FORCE)
+set(USE_PYTORCH_QNNPACK OFF CACHE BOOL "Use PyTorch QNNPACK" FORCE)
+set(USE_NUMPY OFF CACHE BOOL "Use NumPy" FORCE)
+set(USE_TBB OFF CACHE BOOL "Use TBB" FORCE)
+set(USE_SLEEF OFF CACHE BOOL "Use SLEEF" FORCE)
+set(ATEN_NO_TEST ON CACHE BOOL "Disable ATen tests" FORCE)
+
 # Define CAFFE2_PERF_WITH_AVX2 as a compile definition before including PyTorch
-# This must be set as a compile definition, not just a CMake variable
+# This is required when AVX2 is enabled by the compiler (e.g. -march=native or default)
 add_definitions(-DCAFFE2_PERF_WITH_AVX2)
 
 # Add PyTorch source directory
@@ -69,7 +79,26 @@ target_include_directories(libtorch-starter PRIVATE
 # Link against LibTorch (static)
 target_link_libraries(libtorch-starter PRIVATE torch)
 
-# Set output directory
+# Set output directory and link flags
 set_target_properties(libtorch-starter PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
+    LINK_FLAGS "-static-libgcc -static-libstdc++ -Wl,--gc-sections -Wl,--strip-all"
+)
+
+# Try to find and link static versions of libraries
+find_library(NUMA_STATIC_LIB libnuma.a)
+if(NUMA_STATIC_LIB)
+    message(STATUS "Found static libnuma: ${NUMA_STATIC_LIB}")
+    # Link static libnuma directly
+    target_link_libraries(libtorch-starter PRIVATE ${NUMA_STATIC_LIB})
+endif()
+
+# Override PyTorch's dynamic linking with static versions
+# This removes the dynamic gcc_s and uses static version
+target_link_options(libtorch-starter PRIVATE 
+    "LINKER:--push-state,--as-needed"
+    "LINKER:--static"
+    "LINKER:-lgcc"
+    "LINKER:-lgcc_eh"  
+    "LINKER:--pop-state"
 )

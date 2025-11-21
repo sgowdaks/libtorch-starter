@@ -2,6 +2,16 @@
 
 A minimal C++ starter project that builds and statically links against LibTorch from source (CPU-only).
 
+## Status
+
+✅ **Working**: CPU-only build with static linking  
+🚧 **In Progress**: Cross-compilation and CUDA support
+
+## TODOs
+
+1. **Cross-compile to ARM** for Raspberry Pi/Orange Pi SBCs
+2. **Compile and static link CUDA libs** for server deployments
+
 ## Prerequisites
 
 - CMake 3.18 or later
