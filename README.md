@@ -43,21 +43,49 @@ git submodule update --init --recursive
 
 ## Building the Project
 
+Ubuntu setup
+```bash
+# find the latest version of gcc for this platform
+GCC_VER=$(apt list | grep -E "^gcc-[0-9]+/" | cut -f1 -d/ | cut -f2 -d- | sort -nr | head -1)
+
+echo "Latest GCC version: $GCC_VER"
+sudo apt install -y g{cc,++}-$GCC_VER ninja-build build-essential
+
+pip install "cmake<4"   # latest 3.x cmake
+
+# for cuda build; install cuda toolkit
+# Follow instructions at https://developer.nvidia.com/cuda-toolkit-archive
+```
+
 This project builds LibTorch from source with minimal dependencies. Default build is CPU-only with no CUDA support.
 
 ### CPU-Only Build
 
 ```bash
-cmake -B build-cpu 
+cmake -GNinja -Bbuild-cpu 
 cmake --build build-cpu -j
+```
+
+The output binary is about 159MB and it has statically linked all but a few system libs (i.e., a self-contained exe)
+
+```bash
+du -sh build-cpu/bin/libtorch-starter 
+159M    build-cpu/bin/libtorch-starter
+
+ldd build-cpu/bin/libtorch-starter 
+    linux-vdso.so.1 (0x00007fff3d5cb000)
+    libm.so.6 => /lib/x86_64-linux-gnu/libm.so.6 (0x00007f8da46f7000)
+    libc.so.6 => /lib/x86_64-linux-gnu/libc.so.6 (0x00007f8da44ce000)
+    /lib64/ld-linux-x86-64.so.2 (0x00007f8da47eb000)
 ```
 
 ### CUDA Build
 
-
-cmake -B build-cuda -DUSE_CUDA=ON
+```bash
+cmake -GNinja -Bbuild-cuda -DUSE_CUDA=ON
 cmake --build build-cuda -j
 ```
+
 
 **CUDA Configuration**:
 - Targets Volta (7.0) and Ampere (8.0, 8.6) architectures only

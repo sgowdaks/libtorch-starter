@@ -11,6 +11,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 add_compile_options(-mcmodel=large)
 add_link_options(-mcmodel=large)
 
+
 # Build type
 if(NOT CMAKE_BUILD_TYPE)
     set(CMAKE_BUILD_TYPE Release)
@@ -36,6 +37,9 @@ endif()
 
 # PyTorch build options - Minimal CPU-only build (override with -DUSE_CUDA=ON for CUDA builds)
 set(BUILD_SHARED_LIBS OFF CACHE BOOL "Build shared libraries" FORCE)
+
+# Disable PyTorch's automatic NUMA detection to prevent dynamic linking
+set(USE_NUMA OFF CACHE BOOL "Disable PyTorch NUMA detection" FORCE)
 
 # CUDA support (can be enabled via -DUSE_CUDA=ON)
 option(USE_CUDA "Use CUDA" OFF)
@@ -85,121 +89,78 @@ set(ATEN_NO_TEST ON CACHE BOOL "Disable ATen tests" FORCE)
 # This is required when AVX2 is enabled by the compiler (e.g. -march=native or default)
 add_definitions(-DCAFFE2_PERF_WITH_AVX2)
 
+
+# Initialize list for external static libraries
+set(EXT_STATIC_LIBS "")
+
 # For CUDA builds, find static libraries BEFORE adding PyTorch subdirectory
 # This allows us to pass these variables to the PyTorch build system
 if(USE_CUDA)
     # Find CUDA toolkit to get library paths
     find_package(CUDAToolkit REQUIRED)
     
-    # Initialize list for external static libraries
-    set(EXT_STATIC_LIBS "")
+    # Define CUDA libraries to find (automatically adds _static suffix except for special cases)
+    set(CUDA_STATIC_LIBS
+        "cudart"
+        "culibos"
+        "cudnn_ops"
+        "cudnn_cnn"
+        "cudnn_engines_runtime_compiled"
+        "cudnn_engines_precompiled"
+        "cublas"
+        "cublasLt"
+        "cusparse"
+        "cufft"
+        "curand"
+        "cusolver"
+        "cusolver_lapack"
+        "cusolver_metis"
+        "nvJitLink"
+    )
     
-    # CUDA runtime and core libraries
-    find_library(CUDART_STATIC libcudart_static.a HINTS ${CUDAToolkit_LIBRARY_DIR})
-    find_library(CULIBOS_STATIC libculibos.a HINTS ${CUDAToolkit_LIBRARY_DIR})
-    
-    # cuDNN v9+ static libraries (multiple components required)
-    # Skip cuDNN advanced, graph, heuristic - they have complex interdependencies
-    # find_library(CUDNN_ADV_STATIC libcudnn_adv_static.a HINTS ${CUDAToolkit_LIBRARY_DIR} /usr/lib/x86_64-linux-gnu)
-    find_library(CUDNN_CNN_STATIC libcudnn_cnn_static.a HINTS ${CUDAToolkit_LIBRARY_DIR} /usr/lib/x86_64-linux-gnu)
-    find_library(CUDNN_OPS_STATIC libcudnn_ops_static.a HINTS ${CUDAToolkit_LIBRARY_DIR} /usr/lib/x86_64-linux-gnu)
-    find_library(CUDNN_ENGINES_PRECOMPILED_STATIC libcudnn_engines_precompiled_static.a HINTS ${CUDAToolkit_LIBRARY_DIR} /usr/lib/x86_64-linux-gnu)
-    find_library(CUDNN_ENGINES_RUNTIME_STATIC libcudnn_engines_runtime_compiled_static.a HINTS ${CUDAToolkit_LIBRARY_DIR} /usr/lib/x86_64-linux-gnu)
-    # find_library(CUDNN_GRAPH_STATIC libcudnn_graph_static.a HINTS ${CUDAToolkit_LIBRARY_DIR} /usr/lib/x86_64-linux-gnu)
-    # find_library(CUDNN_HEURISTIC_STATIC libcudnn_heuristic_static.a HINTS ${CUDAToolkit_LIBRARY_DIR} /usr/lib/x86_64-linux-gnu)
-    
-    # CUDA math and compute libraries
-    find_library(CUBLAS_STATIC libcublas_static.a HINTS ${CUDAToolkit_LIBRARY_DIR})
-    find_library(CUBLASLT_STATIC libcublasLt_static.a HINTS ${CUDAToolkit_LIBRARY_DIR})
-    find_library(CUFFT_STATIC libcufft_static.a HINTS ${CUDAToolkit_LIBRARY_DIR})
-    find_library(CUFFT_STATIC_CULIBOS libcufft_static_nocallback.a HINTS ${CUDAToolkit_LIBRARY_DIR})
-    find_library(CURAND_STATIC libcurand_static.a HINTS ${CUDAToolkit_LIBRARY_DIR})
-    find_library(CUSPARSE_STATIC libcusparse_static.a HINTS ${CUDAToolkit_LIBRARY_DIR})
-    find_library(CUSOLVER_STATIC libcusolver_static.a HINTS ${CUDAToolkit_LIBRARY_DIR})
-    find_library(CUSOLVER_LAPACK_STATIC libcusolver_lapack_static.a HINTS ${CUDAToolkit_LIBRARY_DIR})
-    find_library(CUSOLVER_METIS_STATIC libcusolver_metis_static.a HINTS ${CUDAToolkit_LIBRARY_DIR})
-    find_library(NVJITLINK_STATIC libnvJitLink_static.a HINTS ${CUDAToolkit_LIBRARY_DIR})
-    
-    # Add CUDA runtime libraries
-    if(CUDART_STATIC)
-        list(APPEND EXT_STATIC_LIBS ${CUDART_STATIC})
-        message(STATUS "Static link: CUDA runtime")
-    endif()
-    if(CULIBOS_STATIC)
-        list(APPEND EXT_STATIC_LIBS ${CULIBOS_STATIC})
-    endif()
-    
-    # Add cuDNN static libraries in correct order (wrapped in group for circular deps)
+    # Start linker group to resolve circular dependencies between static libraries
     list(APPEND EXT_STATIC_LIBS "-Wl,--start-group")
-    if(CUDNN_OPS_STATIC)
-        list(APPEND EXT_STATIC_LIBS ${CUDNN_OPS_STATIC})
-        message(STATUS "Static link: cuDNN ops")
-    endif()
-    if(CUDNN_CNN_STATIC)
-        list(APPEND EXT_STATIC_LIBS ${CUDNN_CNN_STATIC})
-        message(STATUS "Static link: cuDNN cnn")
-    endif()
-    if(CUDNN_ADV_STATIC)
-        list(APPEND EXT_STATIC_LIBS ${CUDNN_ADV_STATIC})
-        message(STATUS "Static link: cuDNN adv")
-    endif()
-    if(CUDNN_ENGINES_RUNTIME_STATIC)
-        list(APPEND EXT_STATIC_LIBS ${CUDNN_ENGINES_RUNTIME_STATIC})
-        message(STATUS "Static link: cuDNN engines runtime")
-    endif()
-    if(CUDNN_ENGINES_PRECOMPILED_STATIC)
-        list(APPEND EXT_STATIC_LIBS ${CUDNN_ENGINES_PRECOMPILED_STATIC})
-        message(STATUS "Static link: cuDNN engines precompiled")
-    endif()
-    if(CUDNN_GRAPH_STATIC)
-        list(APPEND EXT_STATIC_LIBS ${CUDNN_GRAPH_STATIC})
-        message(STATUS "Static link: cuDNN graph")
-    endif()
-    if(CUDNN_HEURISTIC_STATIC)
-        list(APPEND EXT_STATIC_LIBS ${CUDNN_HEURISTIC_STATIC})
-        message(STATUS "Static link: cuDNN heuristic")
-    endif()
-    list(APPEND EXT_STATIC_LIBS "-Wl,--end-group")
     
-    # Add CUDA math libraries
-    if(CUBLAS_STATIC)
-        list(APPEND EXT_STATIC_LIBS ${CUBLAS_STATIC})
-        message(STATUS "Static link: cuBLAS")
-    endif()
-    if(CUBLASLT_STATIC)
-        list(APPEND EXT_STATIC_LIBS ${CUBLASLT_STATIC})
-        message(STATUS "Static link: cuBLASLt")
-    endif()
-    if(CUSOLVER_STATIC)
-        list(APPEND EXT_STATIC_LIBS "-Wl,--start-group" ${CUSOLVER_STATIC})
-        message(STATUS "Static link: cuSOLVER")
-        
-        if(CUSOLVER_LAPACK_STATIC)
-            list(APPEND EXT_STATIC_LIBS ${CUSOLVER_LAPACK_STATIC})
-            message(STATUS "Static link: cuSOLVER LAPACK")
-        endif()
-        if(CUSOLVER_METIS_STATIC)
-            list(APPEND EXT_STATIC_LIBS ${CUSOLVER_METIS_STATIC})
-            message(STATUS "Static link: cuSOLVER METIS")
+    # Find all libraries (force static by specifying .a extension)
+    foreach(LIBNAME ${CUDA_STATIC_LIBS})
+        # Most libraries have _static suffix, except culibos which is already static
+        if(LIBNAME STREQUAL "culibos")
+            set(LIBNAME_FULL "${LIBNAME}")
+        else()
+            set(LIBNAME_FULL "${LIBNAME}_static")
         endif()
         
-        list(APPEND EXT_STATIC_LIBS "-Wl,--end-group")
+        # Set search hints - cuDNN may be in /usr/lib/x86_64-linux-gnu
+        set(LIB_HINTS ${CUDAToolkit_LIBRARY_DIR})
+        if(LIBNAME_FULL MATCHES "^cudnn")
+            list(APPEND LIB_HINTS /usr/lib/x86_64-linux-gnu)
+        endif()
+
+        # Search for the .a file explicitly to ensure we get static version
+        find_library(${LIBNAME_FULL} NAMES lib${LIBNAME_FULL}.a HINTS ${LIB_HINTS})
+        
+        # Add library if found
+        if(${LIBNAME_FULL})
+            list(APPEND EXT_STATIC_LIBS ${${LIBNAME_FULL}})
+            message(STATUS "Static link: ${LIBNAME_FULL}")
+        endif()
+    endforeach()
+    
+    # End linker group
+    list(APPEND EXT_STATIC_LIBS "-Wl,--end-group")
+
+    
+    # Find zlib and nvrtc (needed by cuDNN graph) and add to CUDA static libs
+    find_library(ZLIB_STATIC_LIB libz.a)
+    if(ZLIB_STATIC_LIB)
+        message(STATUS "Found static zlib: ${ZLIB_STATIC_LIB}")
+        list(APPEND EXT_STATIC_LIBS ${ZLIB_STATIC_LIB})
     endif()
-    if(CUSPARSE_STATIC)
-        list(APPEND EXT_STATIC_LIBS ${CUSPARSE_STATIC})
-        message(STATUS "Static link: cuSPARSE")
-    endif()
-    if(CUFFT_STATIC)
-        list(APPEND EXT_STATIC_LIBS ${CUFFT_STATIC})
-        message(STATUS "Static link: cuFFT")
-    endif()
-    if(CURAND_STATIC)
-        list(APPEND EXT_STATIC_LIBS ${CURAND_STATIC})
-        message(STATUS "Static link: cuRAND")
-    endif()
-    if(NVJITLINK_STATIC)
-        list(APPEND EXT_STATIC_LIBS ${NVJITLINK_STATIC})
-        message(STATUS "Static link: nvJitLink")
+    
+    find_library(NVRTC_LIB libnvrtc.so PATHS ${CUDA_TOOLKIT_ROOT_DIR}/lib64 /usr/local/cuda/lib64)
+    if(NVRTC_LIB)
+        message(STATUS "Found nvrtc: ${NVRTC_LIB}")
+        list(APPEND EXT_STATIC_LIBS ${NVRTC_LIB})
     endif()
     
     # Enable static linking of CUDA libraries
@@ -251,6 +212,9 @@ if(USE_CUDA)
     )
 endif()
 
+
+
+
 # Add executable
 add_executable(libtorch-starter src/main.cpp)
 
@@ -270,49 +234,37 @@ target_include_directories(libtorch-starter PRIVATE
     ${CMAKE_BINARY_DIR}/torch  # For generated headers like cmake_macros.h
 )
 
+# Find and link static libnuma BEFORE linking torch to ensure proper link order
+find_library(NUMA_STATIC_LIB NAMES libnuma.a PATHS /usr/lib/x86_64-linux-gnu /usr/lib64 /usr/lib)
+if(NUMA_STATIC_LIB)
+    message(STATUS "Found static libnuma: ${NUMA_STATIC_LIB}")
+else()
+    message(FATAL_ERROR "Static libnuma not found. Install with: sudo apt install libnuma-dev")
+endif()
+
 # Link against LibTorch (static)
 target_link_libraries(libtorch-starter PRIVATE torch)
 
-# Find zlib and nvrtc (needed by cuDNN graph) and add to CUDA static libs
-if(USE_CUDA)
-    find_library(ZLIB_STATIC_LIB libz.a)
-    if(ZLIB_STATIC_LIB)
-        message(STATUS "Found static zlib: ${ZLIB_STATIC_LIB}")
-        list(APPEND EXT_STATIC_LIBS ${ZLIB_STATIC_LIB})
-    endif()
-    
-    find_library(NVRTC_LIB libnvrtc.so PATHS ${CUDA_TOOLKIT_ROOT_DIR}/lib64 /usr/local/cuda/lib64)
-    if(NVRTC_LIB)
-        message(STATUS "Found nvrtc: ${NVRTC_LIB}")
-        list(APPEND EXT_STATIC_LIBS ${NVRTC_LIB})
-    endif()
+# Link static CUDA libraries found earlier
+if(EXT_STATIC_LIBS)
+    list(APPEND EXT_STATIC_LIBS dl)  # dynamic linking loader
+    target_link_libraries(libtorch-starter PRIVATE ${EXT_STATIC_LIBS})
 endif()
 
-# Link static CUDA libraries found earlier
-if(USE_CUDA AND EXT_STATIC_LIBS)
-    target_link_libraries(libtorch-starter PRIVATE ${EXT_STATIC_LIBS})
-    # Add required system libraries for static CUDA runtime
-    target_link_libraries(libtorch-starter PRIVATE rt dl pthread)
-    message(STATUS "Total static CUDA libraries linked: ${EXT_STATIC_LIBS}")
-endif()
+# Link static libnuma AFTER torch to override PyTorch's dynamic version
+target_link_libraries(libtorch-starter PRIVATE ${NUMA_STATIC_LIB})
 
 # Set output directory and link flags
 set_target_properties(libtorch-starter PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
-    LINK_FLAGS "-static-libgcc -static-libstdc++ -Wl,--gc-sections -Wl,--strip-all -no-pie -Wl,--no-relax"
+    LINK_FLAGS "-Wl,--gc-sections -Wl,--strip-all -no-pie -Wl,--no-relax"
 )
-
-# Try to find and link static versions of libraries
-find_library(NUMA_STATIC_LIB libnuma.a)
-if(NUMA_STATIC_LIB)
-    message(STATUS "Found static libnuma: ${NUMA_STATIC_LIB}")
-    # Link static libnuma directly
-    target_link_libraries(libtorch-starter PRIVATE ${NUMA_STATIC_LIB})
-endif()
 
 # Override PyTorch's dynamic linking with static versions
 # This removes the dynamic gcc_s and uses static version
 target_link_options(libtorch-starter PRIVATE 
+    "-static-libgcc"
+    "-static-libstdc++"
     "LINKER:--push-state,--as-needed"
     "LINKER:--static"
     "LINKER:-lgcc"
