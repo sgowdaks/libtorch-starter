@@ -86,6 +86,18 @@ cmake -GNinja -Bbuild-cuda -DUSE_CUDA=ON
 cmake --build build-cuda -j
 ```
 
+The output is about 2.2GB self contained binary!
+```
+du -sh  build-cuda-try2/bin/libtorch-starter
+2.2G    build-cuda-try2/bin/libtorch-starter
+
+ldd  build-cuda-try2/bin/libtorch-starter
+    linux-vdso.so.1 (0x00007ffefefa9000)
+    libm.so.6 => /lib/x86_64-linux-gnu/libm.so.6 (0x00007fb440bae000)
+    libc.so.6 => /lib/x86_64-linux-gnu/libc.so.6 (0x00007fb440985000)
+    /lib64/ld-linux-x86-64.so.2 (0x00007fb440ca2000)
+```
+
 
 **CUDA Configuration**:
 - Targets Volta (7.0) and Ampere (8.0, 8.6) architectures only
@@ -100,35 +112,7 @@ cmake --build build-cuda -j
 ## Running the Application
 
 ```bash
-./build/bin/libtorch-starter
-```
-
-Expected output:
-```
-LibTorch Starter Project
-========================
-
-Random 3x4 tensor:
- 0.5414  0.4792  0.7358  0.2893
- 0.5388  0.4226  0.4456  0.7246
- 0.0345  0.8487  0.6229  0.9383
-[ CPUFloatType{3,4} ]
-
-Tensor multiplied by 2:
- 1.0828  0.9584  1.4716  0.5787
- 1.0776  0.8451  0.8912  1.4492
- 0.0690  1.6974  1.2459  1.8766
-[ CPUFloatType{3,4} ]
-
-CUDA available: No
-
-Linear layer output (3x2):
--0.3161  0.0046
--0.3716  0.2984
--0.3352  0.2353
-[ CPUFloatType{3,2} ]
-
-LibTorch is working correctly!
+./build-cpu/bin/libtorch-starter
 ```
 
 ## Configuration

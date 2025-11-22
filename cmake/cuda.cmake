@@ -26,7 +26,7 @@ list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_LIST_DIR}/../Modules_CUDA_fix)
 # https://github.com/pytorch/pytorch/issues/20635
 # https://github.com/pytorch/pytorch/issues/17108
 if(NOT MSVC)
-  set(CUDA_USE_STATIC_CUDA_RUNTIME OFF CACHE INTERNAL "")
+  # set(CUDA_USE_STATIC_CUDA_RUNTIME OFF CACHE INTERNAL "")
 endif()
 
 # Find CUDA.
@@ -384,6 +384,12 @@ if(CAFFE2_STATIC_LINK_CUDA AND NOT WIN32)
     endif()
     if(NVJITLINK_STATIC AND TARGET CUDA::nvJitLink)
         set_target_properties(CUDA::nvJitLink PROPERTIES IMPORTED_LOCATION "${NVJITLINK_STATIC}")
+    endif()
+    if(NVRTC_STATIC AND TARGET CUDA::nvrtc)
+        set_target_properties(CUDA::nvrtc PROPERTIES IMPORTED_LOCATION "${NVRTC_STATIC}")
+    endif()
+    if(NVRTC_BUILTINS_STATIC AND TARGET CUDA::nvrtc_builtins)
+        set_target_properties(CUDA::nvrtc_builtins PROPERTIES IMPORTED_LOCATION "${NVRTC_BUILTINS_STATIC}")
     endif()
 endif()
 
