@@ -5,7 +5,8 @@ A minimal C++ starter project that builds and statically links against LibTorch 
 ## Status
 
 ✅ **Working**: CPU-only build with static linking  
-🚧 **In Progress**: Cross-compilation and CUDA support
+✅ **Configured**: CUDA build (Volta/Ampere architectures)  
+🚧 **In Progress/TODO**: Cross-compilation for ARM
 
 ## TODOs
 
@@ -20,6 +21,7 @@ A minimal C++ starter project that builds and statically links against LibTorch 
 - Build essentials (make, ninja, etc.)
 - **At least 8GB RAM** (16GB+ recommended)
 - **At least 20GB free disk space**
+- **For CUDA builds**: CUDA Toolkit 11.0+ and cuDNN 8.0+
 
 ## Setup
 
@@ -41,36 +43,31 @@ git submodule update --init --recursive
 
 ## Building the Project
 
-This project builds LibTorch from source with minimal dependencies (CPU-only, no CUDA, no optional features).
+This project builds LibTorch from source with minimal dependencies. Default build is CPU-only with no CUDA support.
 
-###  Build Steps
+### CPU-Only Build
 
 ```bash
-# Create build directory
-mkdir build
-cd build
-
-# Configure with CMake
-cmake ..
-
-# Build (this will take 30-60+ minutes on first build)
-cmake --build . -j
+cmake -B build-cpu 
+cmake --build build-cpu -j
 ```
 
-**Important Notes**:
-- The first build will take **30-60+ minutes** (or longer on slower machines) as it compiles PyTorch from source
-- Subsequent builds will be incremental and much faster (seconds to minutes)
-- Use `-j` without a number to use all available CPU cores
-- If you run out of memory, use `-j2` or `-j4` to limit parallel jobs
+### CUDA Build
 
-### Alternative: Using Pre-built LibTorch
 
-If you don't want to build from source, you can download pre-built LibTorch binaries:
+cmake -B build-cuda -DUSE_CUDA=ON
+cmake --build build-cuda -j
+```
 
-1. Download from https://pytorch.org/get-started/locally/ (select C++/LibTorch, CPU)
-2. Extract the archive
-3. Modify `CMakeLists.txt` to use `find_package(Torch REQUIRED)` instead of `add_subdirectory`
-4. Set `Torch_DIR` when configuring: `cmake -DTorch_DIR=/path/to/libtorch/share/cmake/Torch ..`
+**CUDA Configuration**:
+- Targets Volta (7.0) and Ampere (8.0, 8.6) architectures only
+- Requires CUDA Toolkit 11.0+ and cuDNN
+- CMake automatically handles header generation and PyTorch build system quirks
+
+**Build Notes**:
+- First build: **30-60+ minutes** depending on number of CPU cores you use for compilation.
+- Subsequent builds are incremental (seconds to minutes)
+- Use `-j` for all CPU cores, or `-j2`/`-j4` if low on memory
 
 ## Running the Application
 
@@ -108,16 +105,15 @@ LibTorch is working correctly!
 
 ## Configuration
 
-The CMakeLists.txt is configured for a minimal CPU-only build with:
+Default configuration (CPU-only):
 - **Static linking** (`BUILD_SHARED_LIBS=OFF`)
-- **No CUDA support** (`USE_CUDA=OFF`)
+- **No CUDA support** (default, enable with `-DUSE_CUDA=ON`)
 - **No optional backends** (MKL-DNN, NNPACK, FBGEMM, etc.)
 - **No Python bindings** (`BUILD_PYTHON=OFF`)
 - **No tests** (`BUILD_TEST=OFF`)
 - **No distributed training** (`USE_DISTRIBUTED=OFF`)
-- **No Kineto profiler** (`USE_KINETO=OFF`)
 
-This configuration significantly reduces build time and binary size.
+CUDA builds target **Volta (7.0) and Ampere (8.0, 8.6)** architectures only to reduce build time and binary size. Edit the CmakeLists to update the target architectures.
 
 ## Project Structure
 
@@ -136,8 +132,7 @@ libtorch-starter/
 ### Build fails with "No CMAKE_CXX_COMPILER could be found"
 Install build tools:
 - Ubuntu/Debian: `sudo apt-get install build-essential cmake`
-- Fedora/RHEL: `sudo dnf install gcc-c++ cmake`
-- macOS: `xcode-select --install`
+
 
 ### Out of memory during build
 Reduce parallel jobs:
@@ -145,13 +140,6 @@ Reduce parallel jobs:
 cmake --build . -j2  # Use only 2 cores
 ```
 
-Or add swap space (Linux):
-```bash
-sudo fallocate -l 8G /swapfile
-sudo chmod 600 /swapfile
-sudo mkswap /swapfile
-sudo swapon /swapfile
-```
 
 ### Build takes too long
 This is normal. Building PyTorch from source is resource-intensive. Consider:
@@ -165,16 +153,6 @@ Run: `git submodule update --init --recursive`
 ### AVX2 compilation error
 The project is configured to enable AVX2 optimizations. The CMakeLists.txt sets `CAFFE2_PERF_WITH_AVX2=ON`.
 
-## Clean Build
-
-To start fresh:
-```bash
-rm -rf build
-mkdir build
-cd build
-cmake ..
-cmake --build . -j
-```
 
 ## What's Next?
 
