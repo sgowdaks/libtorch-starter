@@ -1,31 +1,24 @@
 # LibTorch Starter Project
 
-A minimal C++ starter project that builds and statically links against LibTorch from source (CPU-only).
+A minimal C++ starter project that builds and statically links LibTorch from source.
+
+Why build from source instead of using the prebuilt packages (https://pytorch.org/get-started/locally/)? Two main reasons:
+
+1. **Static Linking**  
+    Prebuilt LibTorch distributions ship shared libraries with dynamic dependencies. That limits portability: a binary built on one machine may not run elsewhere unless the environment matches. Static linking produces a mostly self-contained executable that you can copy to similar Linux x86_64 systems. This also aids archival (within OS/arch constraints).
+
+2. **Source Modification**  
+    Building from source (added as a git submodule) makes it easy to patch or extend LibTorch when needed. Some adjustments are often required for specialized workflows.
 
 ## Status
 
-✅ **Working**: CPU-only build with static linking  
-✅ **Configured**: CUDA build (Volta/Ampere architectures)  
-🚧 **In Progress/TODO**: Cross-compilation for ARM
-
-## TODOs
-
-1. **Cross-compile to ARM** for Raspberry Pi/Orange Pi SBCs
-2. **Compile and static link CUDA libs** for server deployments
-
-## Prerequisites
-
-- CMake 3.18 or later
-- C++17 compatible compiler (GCC 7+, Clang 5+, MSVC 2019+)
-- Git (for submodules)
-- Build essentials (make, ninja, etc.)
-- **At least 8GB RAM** (16GB+ recommended)
-- **At least 20GB free disk space**
-- **For CUDA builds**: CUDA Toolkit 11.0+ and cuDNN 8.0+
+✅ CPU-only static build working  
+✅ CUDA build configured (Volta/Ampere)  
+🚧 Pending: Cross-compilation (e.g. build on linux-amd64 for linux-aarch64)
 
 ## Setup
 
-1. **Clone the repository with submodules**:
+Clone with submodules:
 
 ```bash
 git clone <your-repo-url>
@@ -33,83 +26,63 @@ cd libtorch-starter
 git submodule update --init --recursive
 ```
 
-If you already cloned without submodules:
+If already cloned without submodules:
 
 ```bash
 git submodule update --init --recursive
 ```
 
-**Note**: Initializing submodules will download approximately 2-3GB of data.
+Note: Initializing submodules downloads 2–3GB.
 
 ## Building the Project
 
-Ubuntu setup
-```bash
-# find the latest version of gcc for this platform
-GCC_VER=$(apt list | grep -E "^gcc-[0-9]+/" | cut -f1 -d/ | cut -f2 -d- | sort -nr | head -1)
+Ubuntu setup:
 
+```bash
+# Find latest gcc
+GCC_VER=$(apt list 2>/dev/null | grep -E "^gcc-[0-9]+/" | cut -f1 -d/ | cut -f2 -d- | sort -nr | head -1)
 echo "Latest GCC version: $GCC_VER"
 sudo apt install -y g{cc,++}-$GCC_VER ninja-build build-essential
+pip install "cmake<4"  # Latest 3.x CMake
 
-pip install "cmake<4"   # latest 3.x cmake
-
-# for cuda build; install cuda toolkit
-# Follow instructions at https://developer.nvidia.com/cuda-toolkit-archive
+# For CUDA builds: install CUDA Toolkit (see NVIDIA archive)
 ```
-
-This project builds LibTorch from source with minimal dependencies. Default build is CPU-only with no CUDA support.
 
 ### CPU-Only Build
 
 ```bash
-cmake -GNinja -Bbuild-cpu 
+cmake -GNinja -Bbuild-cpu
 cmake --build build-cpu -j
 ```
 
-The output binary is about 159MB and it has statically linked all but a few system libs (i.e., a self-contained exe)
+Resulting binary (~159MB) is mostly self-contained:
 
 ```bash
-du -sh build-cpu/bin/libtorch-starter 
-159M    build-cpu/bin/libtorch-starter
-
-ldd build-cpu/bin/libtorch-starter 
-    linux-vdso.so.1 (0x00007fff3d5cb000)
-    libm.so.6 => /lib/x86_64-linux-gnu/libm.so.6 (0x00007f8da46f7000)
-    libc.so.6 => /lib/x86_64-linux-gnu/libc.so.6 (0x00007f8da44ce000)
-    /lib64/ld-linux-x86-64.so.2 (0x00007f8da47eb000)
+du -sh build-cpu/bin/libtorch-starter
+ldd build-cpu/bin/libtorch-starter
 ```
 
 ### CUDA Build
+
+PyTorch upstream does not fully support static linking of CUDA libs; a local patch is applied (copy `cmake/cuda.cmake` over `libs/pytorch/cmake/public/cuda.cmake`).
 
 ```bash
 cmake -GNinja -Bbuild-cuda -DUSE_CUDA=ON
 cmake --build build-cuda -j
 ```
 
-The output is about 2.2GB self contained binary!
-```
-du -sh  build-cuda-try2/bin/libtorch-starter
-2.2G    build-cuda-try2/bin/libtorch-starter
-
-ldd  build-cuda-try2/bin/libtorch-starter
-    linux-vdso.so.1 (0x00007ffefefa9000)
-    libm.so.6 => /lib/x86_64-linux-gnu/libm.so.6 (0x00007fb440bae000)
-    libc.so.6 => /lib/x86_64-linux-gnu/libc.so.6 (0x00007fb440985000)
-    /lib64/ld-linux-x86-64.so.2 (0x00007fb440ca2000)
-```
-
+Binary size (~2.2GB) reflects bundled transitive CUDA dependencies. This can still be smaller than a Python environment after `pip install torch`.
 
 **CUDA Configuration**:
-- Targets Volta (7.0) and Ampere (8.0, 8.6) architectures only
+- Targets: Volta (7.0), Ampere (8.0, 8.6)
 - Requires CUDA Toolkit 11.0+ and cuDNN
-- CMake automatically handles header generation and PyTorch build system quirks
 
 **Build Notes**:
-- First build: **30-60+ minutes** depending on number of CPU cores you use for compilation.
-- Subsequent builds are incremental (seconds to minutes)
-- Use `-j` for all CPU cores, or `-j2`/`-j4` if low on memory
+- First build: 30–60+ minutes (depends on core count)
+- Incremental rebuilds: seconds to minutes
+- Use `-j` for all cores; reduce with `-j2` / `-j4` if memory constrained
 
-## Running the Application
+## Running
 
 ```bash
 ./build-cpu/bin/libtorch-starter
@@ -117,58 +90,50 @@ ldd  build-cuda-try2/bin/libtorch-starter
 
 ## Configuration
 
-Default configuration (CPU-only):
-- **Static linking** (`BUILD_SHARED_LIBS=OFF`)
-- **No CUDA support** (default, enable with `-DUSE_CUDA=ON`)
-- **No optional backends** (MKL-DNN, NNPACK, FBGEMM, etc.)
-- **No Python bindings** (`BUILD_PYTHON=OFF`)
-- **No tests** (`BUILD_TEST=OFF`)
-- **No distributed training** (`USE_DISTRIBUTED=OFF`)
+Defaults (CPU-only):
+- Static linking (`BUILD_SHARED_LIBS=OFF`)
+- CUDA disabled (enable with `-DUSE_CUDA=ON`)
+- Optional backends disabled (MKL-DNN, NNPACK, FBGEMM, etc.)
+- Python bindings off (`BUILD_PYTHON=OFF`)
+- Tests off (`BUILD_TEST=OFF`)
+- Distributed training off (`USE_DISTRIBUTED=OFF`)
 
-CUDA builds target **Volta (7.0) and Ampere (8.0, 8.6)** architectures only to reduce build time and binary size. Edit the CmakeLists to update the target architectures.
+When `-DUSE_CUDA=ON`, only Volta and Ampere architectures are targeted. Edit `CMakeLists.txt` to adjust.
 
 ## Project Structure
 
 ```
 libtorch-starter/
-├── CMakeLists.txt          # Main build configuration
-├── README.md               # This file
+├── CMakeLists.txt
+├── README.md
 ├── src/
-│   └── main.cpp           # Sample LibTorch application
+│   └── main.cpp
 └── libs/
-    └── pytorch/           # PyTorch source code (submodule)
+     └── pytorch/   # PyTorch source (submodule)
 ```
 
 ## Troubleshooting
 
-### Build fails with "No CMAKE_CXX_COMPILER could be found"
-Install build tools:
+### Compiler not found
+Install toolchain:
 - Ubuntu/Debian: `sudo apt-get install build-essential cmake`
 
-
-### Out of memory during build
-Reduce parallel jobs:
+### Out of memory
+Lower parallelism:
 ```bash
-cmake --build . -j2  # Use only 2 cores
+cmake --build . -j2
 ```
 
+## Next Steps
 
-### Build takes too long
-This is normal. Building PyTorch from source is resource-intensive. Consider:
-- Using pre-built LibTorch binaries instead
-- Building on a machine with more CPU cores
-- Using ccache: `sudo apt-get install ccache`
+Apache License 2.0.
 
-### Submodule is empty
-Run: `git submodule update --init --recursive`
+- Edit `src/main.cpp` to explore LibTorch
+- Add more sources under `src/`
+- Reference C++ API docs: https://pytorch.org/cppdocs/
+- Implement custom models in C++
 
-### AVX2 compilation error
-The project is configured to enable AVX2 optimizations. The CMakeLists.txt sets `CAFFE2_PERF_WITH_AVX2=ON`.
+## Acknowledgements
 
+Developed with coding assistants in VS Code.
 
-## What's Next?
-
-- Modify `src/main.cpp` to experiment with LibTorch APIs
-- Add more source files to `src/` and update `CMakeLists.txt`
-- Explore PyTorch C++ API documentation: https://pytorch.org/cppdocs/
-- Build your own neural network models in C++
