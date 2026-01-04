@@ -15,6 +15,16 @@ int main() {
 
   // Check if CUDA is available (should be false for CPU-only build)
   std::cout << "\nCUDA available: " << (torch::cuda::is_available() ? "Yes" : "No") << std::endl;
+  
+  if (torch::cuda::is_available()) {
+    std::cout << "CUDA device count: " << torch::cuda::device_count() << std::endl;
+    try {
+      torch::Tensor cuda_tensor = torch::rand({2, 2}, torch::device(torch::kCUDA));
+      std::cout << "Successfully created CUDA tensor:\n" << cuda_tensor << std::endl;
+    } catch (const std::exception& e) {
+      std::cout << "Failed to create CUDA tensor: " << e.what() << std::endl;
+    }
+  }
 
   // Create and use a simple neural network layer
   torch::nn::Linear linear(4, 2);

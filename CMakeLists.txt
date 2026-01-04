@@ -1,5 +1,8 @@
 cmake_minimum_required(VERSION 3.18 FATAL_ERROR)
-project(libtorch-starter)
+# Set CUDA architectures before project() to avoid CMake detection issues
+set(CMAKE_CUDA_ARCHITECTURES 75 80 86)
+# project(libtorch-starter)
+project(libtorch-starter LANGUAGES CXX CUDA)
 
 # Set C++ standard
 set(CMAKE_CXX_STANDARD 17)
@@ -45,9 +48,14 @@ set(USE_NUMA OFF CACHE BOOL "Disable PyTorch NUMA detection" FORCE)
 option(USE_CUDA "Use CUDA" OFF)
 if(USE_CUDA)
     message(STATUS "CUDA support enabled with static linking")
+    
+    # Set cuDNN paths for cuDNN 9
+    set(CUDNN_LIBRARY_PATH "/usr/lib/x86_64-linux-gnu" CACHE STRING "cuDNN library path")
+    set(CUDNN_INCLUDE_PATH "/usr/include/x86_64-linux-gnu" CACHE STRING "cuDNN include path")
+    
     set(USE_CUDNN ON CACHE BOOL "Use CUDNN" FORCE)
     # Restrict to Volta (7.0) and Ampere (8.0, 8.6) architectures to reduce build time and size
-    set(TORCH_CUDA_ARCH_LIST "7.0;8.0;8.6" CACHE STRING "CUDA architectures" FORCE)
+    set(TORCH_CUDA_ARCH_LIST "8.0;8.6" CACHE STRING "CUDA architectures" FORCE)
     # Disable flash attention and memory efficient attention to avoid build complexity
     set(USE_FLASH_ATTENTION OFF CACHE BOOL "Use Flash Attention" FORCE)
     set(USE_MEM_EFF_ATTENTION OFF CACHE BOOL "Use Memory Efficient Attention" FORCE)
@@ -149,18 +157,62 @@ if(USE_CUDA)
     # End linker group
     list(APPEND EXT_STATIC_LIBS "-Wl,--end-group")
 
+    # Find cuDNN 9 static libraries
+    set(CUDNN_STATIC_LIBS
+        "cudnn_graph_static"
+        "cudnn_adv_static"
+        "cudnn_cnn_static"
+        "cudnn_engines_runtime_compiled_static"
+        "cudnn_engines_precompiled_static"
+        "cudnn_heuristic_static"
+        "cudnn_ops_static"
+    )
     
-    # Find zlib and nvrtc (needed by cuDNN graph) and add to CUDA static libs
+    # Start a new linker group for cuDNN libraries to handle circular dependencies
+    # We repeat the libraries twice to ensure all circular dependencies are resolved
+    list(APPEND EXT_STATIC_LIBS "-Wl,--start-group")
+
+    foreach(LIBNAME ${CUDNN_STATIC_LIBS})
+        find_library(LIB_${LIBNAME} NAMES ${LIBNAME} lib${LIBNAME}.a ${LIBNAME}_v9 lib${LIBNAME}_v9.a PATHS /usr/lib/x86_64-linux-gnu /usr/local/cuda/lib64)
+        if(LIB_${LIBNAME})
+            message(STATUS "Found static cuDNN lib: ${LIB_${LIBNAME}}")
+            list(APPEND EXT_STATIC_LIBS ${LIB_${LIBNAME}})
+        else()
+            message(WARNING "Could not find static cuDNN lib: ${LIBNAME}")
+        endif()
+    endforeach()
+    
+    # Add libraries again to resolve circular dependencies
+    foreach(LIBNAME ${CUDNN_STATIC_LIBS})
+        if(LIB_${LIBNAME})
+            list(APPEND EXT_STATIC_LIBS ${LIB_${LIBNAME}})
+        endif()
+    endforeach()
+    
+    # End the linker group
+    list(APPEND EXT_STATIC_LIBS "-Wl,--end-group")
+    
+    # Find NVRTC libraries (required by cuDNN) - will be linked via target_link_libraries
+    find_library(NVRTC_STATIC_LIB libnvrtc_static.a PATHS ${CUDA_TOOLKIT_ROOT_DIR}/lib64 /usr/local/cuda/lib64)
+    find_library(NVRTC_BUILTINS_STATIC_LIB libnvrtc-builtins_static.a PATHS ${CUDA_TOOLKIT_ROOT_DIR}/lib64 /usr/local/cuda/lib64)
+    find_library(NVPTXCOMPILER_STATIC_LIB libnvptxcompiler_static.a PATHS ${CUDA_TOOLKIT_ROOT_DIR}/lib64 /usr/local/cuda/lib64 /usr/local/cuda-13.0/targets/x86_64-linux/lib)
+    
+    if(NVRTC_STATIC_LIB)
+        message(STATUS "Found nvrtc static: ${NVRTC_STATIC_LIB}")
+    endif()
+    
+    if(NVRTC_BUILTINS_STATIC_LIB)
+        message(STATUS "Found nvrtc-builtins static: ${NVRTC_BUILTINS_STATIC_LIB}")
+    endif()
+    
+    if(NVPTXCOMPILER_STATIC_LIB)
+        message(STATUS "Found nvptxcompiler static: ${NVPTXCOMPILER_STATIC_LIB}")
+    endif()
+    
+    # Find zlib (needed by cuDNN) - will be linked via target_link_libraries
     find_library(ZLIB_STATIC_LIB libz.a)
     if(ZLIB_STATIC_LIB)
         message(STATUS "Found static zlib: ${ZLIB_STATIC_LIB}")
-        list(APPEND EXT_STATIC_LIBS ${ZLIB_STATIC_LIB})
-    endif()
-    
-    find_library(NVRTC_LIB libnvrtc.so PATHS ${CUDA_TOOLKIT_ROOT_DIR}/lib64 /usr/local/cuda/lib64)
-    if(NVRTC_LIB)
-        message(STATUS "Found nvrtc: ${NVRTC_LIB}")
-        list(APPEND EXT_STATIC_LIBS ${NVRTC_LIB})
     endif()
     
     # Enable static linking of CUDA libraries
@@ -217,14 +269,38 @@ endif()
 
 # Add executable
 add_executable(libtorch-starter src/main.cpp)
+add_executable(libtorch-test src/test.cpp)
 
-# For CUDA builds, ensure headers are generated before compiling our executable
+set_target_properties(libtorch-starter PROPERTIES 
+    CUDA_SEPARABLE_COMPILATION ON
+    CUDA_RESOLVE_DEVICE_SYMBOLS ON
+    LINKER_LANGUAGE CUDA
+)
+
+set_target_properties(libtorch-test PROPERTIES 
+    CUDA_SEPARABLE_COMPILATION ON
+    CUDA_RESOLVE_DEVICE_SYMBOLS ON
+    LINKER_LANGUAGE CUDA
+)
+
+# For CUDA builds, ensure headers are generated before compiling our executables
 if(USE_CUDA)
     add_dependencies(libtorch-starter ensure_torch_headers)
+    add_dependencies(libtorch-test ensure_torch_headers)
 endif()
 
 # Include directories from PyTorch build
 target_include_directories(libtorch-starter PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/libs/pytorch
+    ${CMAKE_CURRENT_SOURCE_DIR}/libs/pytorch/torch/csrc/api/include
+    ${CMAKE_BINARY_DIR}/aten/src
+    ${CMAKE_CURRENT_SOURCE_DIR}/libs/pytorch/aten/src
+    ${CMAKE_BINARY_DIR}
+    ${CMAKE_BINARY_DIR}/caffe2/aten/src
+    ${CMAKE_BINARY_DIR}/torch  # For generated headers like cmake_macros.h
+)
+
+target_include_directories(libtorch-test PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/libs/pytorch
     ${CMAKE_CURRENT_SOURCE_DIR}/libs/pytorch/torch/csrc/api/include
     ${CMAKE_BINARY_DIR}/aten/src
@@ -244,15 +320,89 @@ endif()
 
 # Link against LibTorch (static)
 target_link_libraries(libtorch-starter PRIVATE torch)
+target_link_libraries(libtorch-test PRIVATE torch)
+
+# For CUDA builds, we MUST link c10_cuda with --whole-archive to ensure
+# the CUDA device registration static initializers are included
+if(USE_CUDA)
+    target_link_libraries(libtorch-starter PRIVATE
+        -Wl,--push-state,--whole-archive
+        c10_cuda
+        -Wl,--pop-state
+    )
+    target_link_libraries(libtorch-test PRIVATE
+        -Wl,--push-state,--whole-archive
+        c10_cuda
+        -Wl,--pop-state
+    )
+endif()
 
 # Link static CUDA libraries found earlier
 if(EXT_STATIC_LIBS)
     list(APPEND EXT_STATIC_LIBS dl)  # dynamic linking loader
     target_link_libraries(libtorch-starter PRIVATE ${EXT_STATIC_LIBS})
+    target_link_libraries(libtorch-test PRIVATE ${EXT_STATIC_LIBS})
+endif()
+
+# For CUDA builds, explicitly link cuDNN static libraries AFTER torch to resolve symbols
+# The order matters: torch uses cuDNN symbols, so cuDNN must come after
+if(USE_CUDA)
+    # Find cuDNN static libraries explicitly
+    find_library(CUDNN_GRAPH_STATIC libcudnn_graph_static.a PATHS /usr/lib/x86_64-linux-gnu)
+    find_library(CUDNN_OPS_STATIC libcudnn_ops_static.a PATHS /usr/lib/x86_64-linux-gnu)
+    find_library(CUDNN_CNN_STATIC libcudnn_cnn_static.a PATHS /usr/lib/x86_64-linux-gnu)
+    find_library(CUDNN_ADV_STATIC libcudnn_adv_static.a PATHS /usr/lib/x86_64-linux-gnu)
+    find_library(CUDNN_HEURISTIC_STATIC libcudnn_heuristic_static.a PATHS /usr/lib/x86_64-linux-gnu)
+    find_library(CUDNN_ENGINES_PRECOMPILED libcudnn_engines_precompiled_static.a PATHS /usr/lib/x86_64-linux-gnu)
+    find_library(CUDNN_ENGINES_RUNTIME libcudnn_engines_runtime_compiled_static.a PATHS /usr/lib/x86_64-linux-gnu)
+    
+    # Link cuDNN libraries AFTER torch using target_link_libraries
+    # Using $<LINK_GROUP:RESCAN,...> to handle circular dependencies
+    # This is CMake 3.24+ feature for proper static library ordering
+    target_link_libraries(libtorch-starter PRIVATE 
+        $<LINK_GROUP:RESCAN,
+            ${CUDNN_GRAPH_STATIC},
+            ${CUDNN_OPS_STATIC},
+            ${CUDNN_CNN_STATIC},
+            ${CUDNN_ADV_STATIC},
+            ${CUDNN_HEURISTIC_STATIC},
+            ${CUDNN_ENGINES_PRECOMPILED},
+            ${CUDNN_ENGINES_RUNTIME}
+        >
+    )
+    target_link_libraries(libtorch-test PRIVATE 
+        $<LINK_GROUP:RESCAN,
+            ${CUDNN_GRAPH_STATIC},
+            ${CUDNN_OPS_STATIC},
+            ${CUDNN_CNN_STATIC},
+            ${CUDNN_ADV_STATIC},
+            ${CUDNN_HEURISTIC_STATIC},
+            ${CUDNN_ENGINES_PRECOMPILED},
+            ${CUDNN_ENGINES_RUNTIME}
+        >
+    )
+    
+    # Add NVRTC and zlib after cuDNN libraries for both targets
+    target_link_libraries(libtorch-starter PRIVATE
+        ${NVRTC_STATIC_LIB}
+        ${NVRTC_BUILTINS_STATIC_LIB}
+        ${NVPTXCOMPILER_STATIC_LIB}
+        ${ZLIB_STATIC_LIB}
+    )
+    
+    target_link_libraries(libtorch-test PRIVATE
+        ${NVRTC_STATIC_LIB}
+        ${NVRTC_BUILTINS_STATIC_LIB}
+        ${NVPTXCOMPILER_STATIC_LIB}
+        ${ZLIB_STATIC_LIB}
+    )
+    
+    message(STATUS "Linked cuDNN static libraries after torch")
 endif()
 
 # Link static libnuma AFTER torch to override PyTorch's dynamic version
 target_link_libraries(libtorch-starter PRIVATE ${NUMA_STATIC_LIB})
+target_link_libraries(libtorch-test PRIVATE ${NUMA_STATIC_LIB})
 
 # Set output directory and link flags
 set_target_properties(libtorch-starter PROPERTIES
@@ -260,14 +410,53 @@ set_target_properties(libtorch-starter PROPERTIES
     LINK_FLAGS "-Wl,--gc-sections -Wl,--strip-all -no-pie -Wl,--no-relax"
 )
 
+set_target_properties(libtorch-test PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
+    LINK_FLAGS "-Wl,--gc-sections -Wl,--strip-all -no-pie -Wl,--no-relax"
+)
+
 # Override PyTorch's dynamic linking with static versions
 # This removes the dynamic gcc_s and uses static version
-target_link_options(libtorch-starter PRIVATE 
-    "-static-libgcc"
-    "-static-libstdc++"
-    "LINKER:--push-state,--as-needed"
-    "LINKER:--static"
-    "LINKER:-lgcc"
-    "LINKER:-lgcc_eh"  
-    "LINKER:--pop-state"
-)
+if(USE_CUDA)
+    target_link_options(libtorch-starter PRIVATE 
+        "-static-libgcc"
+        "-static-libstdc++"
+        "LINKER:--push-state,--as-needed"
+        "LINKER:--static"
+        "LINKER:-lgcc"
+        "LINKER:-lgcc_eh"  
+        "LINKER:--pop-state"
+        "LINKER:--exclude-libs,libcudnn_static.a"
+    )
+
+    target_link_options(libtorch-test PRIVATE 
+        "-static-libgcc"
+        "-static-libstdc++"
+        "LINKER:--push-state,--as-needed"
+        "LINKER:--static"
+        "LINKER:-lgcc"
+        "LINKER:-lgcc_eh"  
+        "LINKER:--pop-state"
+        "LINKER:--exclude-libs,libcudnn_static.a"
+    )
+else()
+    target_link_options(libtorch-starter PRIVATE 
+        "-static-libgcc"
+        "-static-libstdc++"
+        "LINKER:--push-state,--as-needed"
+        "LINKER:--static"
+        "LINKER:-lgcc"
+        "LINKER:-lgcc_eh"  
+        "LINKER:--pop-state"
+    )
+
+    target_link_options(libtorch-test PRIVATE 
+        "-static-libgcc"
+        "-static-libstdc++"
+        "LINKER:--push-state,--as-needed"
+        "LINKER:--static"
+        "LINKER:-lgcc"
+        "LINKER:-lgcc_eh"  
+        "LINKER:--pop-state"
+    )
+endif()
